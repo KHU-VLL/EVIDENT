@@ -73,6 +73,9 @@ def predict(model, processor, sample, video_dir, num_frames, timestamp_format="r
 
 
 def compute_metrics(results, thresholds=(0.3, 0.5, 0.7)):
+    if len(results) == 0:
+        raise ValueError("Cannot compute metrics for an empty evaluation cohort.")
+
     ious = []
     for r in results:
         if not r["predictions"] or not r["gt_windows"]:
@@ -99,6 +102,11 @@ def main():
     parser.add_argument("--attn_implementation", default="flash_attention_2")
     args = parser.parse_args()
 
+    with open(args.annotation) as f:
+        samples = json.load(f)
+    if not samples:
+        raise ValueError(f"Annotation file contains no evaluation samples: {args.annotation}")
+
     distributed = "WORLD_SIZE" in os.environ
     if distributed:
         dist.init_process_group(backend="nccl")
@@ -112,9 +120,6 @@ def main():
     config = load_evident_config(checkpoint)
     model = load_evident(checkpoint, args.base_model, device=device, attn_implementation=args.attn_implementation)
     processor = AutoProcessor.from_pretrained(args.base_model, use_fast=True)
-
-    with open(args.annotation) as f:
-        samples = json.load(f)
 
     results = []
     for i in tqdm(range(rank, len(samples), world_size), disable=rank != 0):
